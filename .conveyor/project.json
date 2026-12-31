@@ -1,0 +1,50 @@
+{
+  "labels": {
+    "built": "awaiting-deploy",
+    "followup": "conveyor-followup",
+    "type": "bug",
+    "priorities": [
+      "P0",
+      "P1",
+      "P2"
+    ],
+    "areaPrefix": "area:",
+    "nonProductAreas": []
+  },
+  "linkFromMain": [],
+  "push": {
+    "env": {}
+  },
+  "remote": "origin",
+  "models": {},
+  "lanes": {
+    "research": {
+      "model": "claude-fable-5-2",
+      "effort": "medium"
+    }
+  },
+  "privacy": {
+    "mode": "public"
+  },
+  "auto": {
+    "standing": []
+  },
+  "owner": {
+    "name": "Owner"
+  },
+  "productPaths": [],
+  "test": {
+    "command": "",
+    "slowIssues": false,
+    "firstSurvey": false
+  },
+  "defaultBranch": "main",
+  "tracker": {
+    "type": "github",
+    "repo": "pushprove-max/Poe2-DivsWellSpent",
+    "visibility": "public"
+  },
+  "plugin": {
+    "follow": "releases"
+  }
+}
