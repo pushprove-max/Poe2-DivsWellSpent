@@ -64,5 +64,12 @@
         "gemini-pro-orchestrator-neon"
       ]
     }
+  },
+  "split": {
+    "doneWhen": 3,
+    "areas": 2,
+    "files": 4,
+    "chars": 3000,
+    "partFiles": 4
   }
 }
