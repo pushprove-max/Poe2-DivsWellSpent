@@ -27,7 +27,13 @@
     "mode": "public"
   },
   "auto": {
-    "standing": []
+    "standing": [
+      "asked-fix",
+      "review-followup",
+      "release-check",
+      "fixed-block",
+      "review-retry"
+    ]
   },
   "owner": {
     "name": "Owner"
@@ -46,5 +52,17 @@
   },
   "plugin": {
     "follow": "releases"
+  },
+  "prices": {
+    "gemini-4-carbon": {
+      "aliases": [
+        "gemini-pro-orchestrator"
+      ]
+    },
+    "gemini-4-neon": {
+      "aliases": [
+        "gemini-pro-orchestrator-neon"
+      ]
+    }
   }
 }
