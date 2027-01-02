@@ -32,8 +32,10 @@ pub enum PricingError {
     NoPermission,
     /// The transport refused or failed, with its message.
     Transport(String),
-    /// The server asked for a pause with a 429 or 503. `wait` is its `Retry-After` in seconds, or
-    /// `None` when it sent none. Nothing is retried.
+    /// The server asked for a pause: a 429 or 503, or a reply whose rate-limit headers show a rule at its
+    /// limit or under a restriction (its `status` is then the 2xx). `wait` is the longer of the
+    /// `Retry-After` in seconds (an HTTP date is counted from the request's `now`) and the rule's wait,
+    /// or `None` when neither was sent. Nothing is retried.
     Throttled { status: u16, wait: Option<u64> },
     /// The exchange body is not the expected JSON.
     Parse(String),
@@ -111,6 +113,8 @@ impl Wallet {
 
     /// Records the verified count of one named source and saves all of the wallet's sources. It
     /// replaces the source's last count. When the save fails, the wallet keeps its last sources.
+    /// The counts are not plan edits, so they are not stored with `Store::apply`: that keeps a plan's
+    /// undo history, and undoing a plan edit would also revert a wallet count.
     pub fn observe(&mut self, store: &Store, source: &str, count: Price) -> Result<(), PricingError> {
         check_not_negative(source, count.amount)?;
         let mut sources = self.sources.clone();
@@ -386,11 +390,13 @@ pub struct Market {
     pub volume_traded: BTreeMap<String, Decimal>,
 }
 
-/// What one GET returned: the HTTP status, the raw `Retry-After` header when it was sent, and the body.
+/// What one GET returned: the HTTP status, the raw `Retry-After` header when it was sent, every
+/// `X-Rate-Limit-*` header keyed by its lowercase name, and the body.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reply {
     pub status: u16,
     pub retry_after: Option<String>,
+    pub rate_limits: BTreeMap<String, String>,
     pub body: String,
 }
 
@@ -436,34 +442,147 @@ pub fn exchange_rate(
     let reply = spawn_exchange_get(transport, app, cursor.to_string())
         .join()
         .map_err(|_| PricingError::Transport("the exchange thread panicked".to_string()))??;
-    let body = body_of(reply)?;
+    let body = body_of(reply, now)?;
     let response: ExchangeResponse =
         serde_json::from_str(&body).map_err(|error| PricingError::Parse(error.to_string()))?;
     pair_rate(&response, cursor, league, from, to, now)
 }
 
-/// The body of a 2xx reply. A 429 or 503 is refused with the wait its `Retry-After` gives, and any
-/// other status is refused with the status. Nothing is retried.
-fn body_of(reply: Reply) -> Result<String, PricingError> {
-    match reply.status {
-        200..=299 => Ok(reply.body),
-        status @ (429 | 503) => Err(PricingError::Throttled {
-            status,
-            wait: retry_after_seconds(reply.retry_after.as_deref())?,
-        }),
-        status => Err(PricingError::Transport(format!("HTTP {status}"))),
+/// The body of a reply that is not throttled. A 2xx reply whose rate-limit headers show a rule at its
+/// limit, and any 429 or 503, is refused with the longer of its `Retry-After` wait and that rule's wait.
+/// Any other status is refused with the status. Nothing is retried.
+fn body_of(reply: Reply, now: u64) -> Result<String, PricingError> {
+    let status = reply.status;
+    if !matches!(status, 200..=299 | 429 | 503) {
+        return Err(PricingError::Transport(format!("HTTP {status}")));
+    }
+    let limit = quota_wait(&reply.rate_limits)?;
+    if (200..=299).contains(&status) && limit.is_none() {
+        return Ok(reply.body);
+    }
+    let retry_after = retry_after_seconds(reply.retry_after.as_deref(), now)?;
+    Err(PricingError::Throttled {
+        status,
+        wait: retry_after.into_iter().chain(limit).max(),
+    })
+}
+
+/// The seconds a reply's rate-limit headers ask to wait, or `None` when no rule in `x-rate-limit-rules`
+/// is at its limit or under a restriction. Each rule has its limits in `x-rate-limit-<rule>`, as
+/// `max:period:restriction`, and its state in `x-rate-limit-<rule>-state`, as `current:period:active`;
+/// all are seconds. A state at its limit waits one period, and an active restriction waits its seconds.
+fn quota_wait(headers: &BTreeMap<String, String>) -> Result<Option<u64>, PricingError> {
+    let Some(rules) = headers.get("x-rate-limit-rules") else {
+        return Ok(None);
+    };
+    let mut wait = None;
+    for rule in rules.split(',').map(|rule| rule.trim().to_ascii_lowercase()) {
+        let limits = rate_limit_entries(headers, &format!("x-rate-limit-{rule}"))?;
+        let state_name = format!("x-rate-limit-{rule}-state");
+        for (current, period, active) in rate_limit_entries(headers, &state_name)? {
+            let limit = limits
+                .iter()
+                .find(|(_, limit_period, _)| *limit_period == period)
+                .ok_or_else(|| PricingError::Parse(format!("{state_name} has period {period} with no limit")))?;
+            let at_limit = (current >= limit.0).then_some(period);
+            let restricted = (active > 0).then_some(active);
+            wait = [at_limit, restricted, wait].into_iter().flatten().max();
+        }
+    }
+    Ok(wait)
+}
+
+/// The entries of the rate-limit header `name`, each `a:b:c` read as three whole numbers. A missing
+/// header, or an entry that is not three whole numbers, is refused.
+fn rate_limit_entries(headers: &BTreeMap<String, String>, name: &str) -> Result<Vec<(u64, u64, u64)>, PricingError> {
+    let text = headers
+        .get(name)
+        .ok_or_else(|| PricingError::Parse(format!("{name} is missing")))?;
+    text.split(',')
+        .map(|entry| {
+            let numbers: Option<Vec<u64>> = entry
+                .split(':')
+                .map(|part| plain_number(part).map(|number| number as u64))
+                .collect();
+            match numbers.as_deref() {
+                Some(&[first, second, third]) => Ok((first, second, third)),
+                _ => Err(PricingError::Parse(format!("{name} entry {entry:?} is not three whole numbers"))),
+            }
+        })
+        .collect()
+}
+
+/// The seconds to wait for a `Retry-After` value read at `now`: whole seconds, or an IMF-fixdate
+/// counted from `now` (0 when that date is not after `now`). Any other text is refused, not guessed.
+fn retry_after_seconds(value: Option<&str>, now: u64) -> Result<Option<u64>, PricingError> {
+    value
+        .map(|text| -> Result<u64, PricingError> {
+            match text.parse::<u64>() {
+                Ok(seconds) => Ok(seconds),
+                Err(_) => {
+                    let date = imf_fixdate_epoch(text).ok_or_else(|| {
+                        PricingError::Parse(format!("Retry-After {text:?} is neither whole seconds nor an HTTP date"))
+                    })?;
+                    Ok((date - now as i64).max(0) as u64)
+                }
+            }
+        })
+        .transpose()
+}
+
+/// The Unix second of an IMF-fixdate such as `Wed, 21 Oct 2015 07:28:00 GMT`. `None` for any other text,
+/// a weekday name that is not one of the seven, a day the month does not have, or a time past 23:59:59.
+fn imf_fixdate_epoch(text: &str) -> Option<i64> {
+    const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let parts: Vec<&str> = text.split(' ').collect();
+    let &[weekday, day, month, year, clock, zone] = parts.as_slice() else {
+        return None;
+    };
+    if zone != "GMT" || !DAYS.contains(&weekday.strip_suffix(',')?) {
+        return None;
+    }
+    let year = plain_number(year).filter(|_| year.len() == 4)?;
+    let month = MONTHS.iter().position(|name| *name == month)? as i64 + 1;
+    let day = plain_number(day)?;
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    if !(1..=days_in_month).contains(&day) {
+        return None;
+    }
+    let clock: Vec<i64> = clock.split(':').map(plain_number).collect::<Option<_>>()?;
+    let &[hour, minute, second] = clock.as_slice() else {
+        return None;
+    };
+    if hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    Some(days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second)
+}
+
+/// The number in `text` when it is only ASCII digits. A sign, a space or an empty text is not a number.
+fn plain_number(text: &str) -> Option<i64> {
+    if text.bytes().all(|byte| byte.is_ascii_digit()) {
+        text.parse().ok()
+    } else {
+        None
     }
 }
 
-/// The whole seconds in a `Retry-After` value. An HTTP date or other text is refused, not guessed.
-fn retry_after_seconds(value: Option<&str>) -> Result<Option<u64>, PricingError> {
-    value
-        .map(|text| {
-            text.parse::<u64>().map_err(|_| {
-                PricingError::Parse(format!("Retry-After {text:?} is not a whole number of seconds"))
-            })
-        })
-        .transpose()
+/// The days from 1970-01-01 to a proleptic Gregorian date with a month from 1 to 12.
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let shifted_month = if month > 2 { month - 3 } else { month + 9 };
+    let day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
 }
 
 /// Reads the `from` to `to` rate in `league` from `response`, which was fetched with `cursor`. Each
@@ -944,6 +1063,7 @@ mod tests {
             reply: Reply {
                 status: 200,
                 retry_after: None,
+                rate_limits: BTreeMap::new(),
                 body: body.to_string(),
             },
         });
@@ -976,8 +1096,8 @@ mod tests {
         );
     }
 
-    // Catches a 429 read as a body to parse, a Retry-After that is not reported, an HTTP date guessed
-    // as seconds, and a throttled request that is sent again.
+    // Catches a 429 read as a body to parse, a Retry-After that is not reported, an HTTP date read as a
+    // parse error, and a throttled request that is sent again.
     #[test]
     fn throttled_reply_reports_its_retry_after_and_is_not_retried() {
         let now = EXCHANGE_HOUR + HOUR;
@@ -987,6 +1107,7 @@ mod tests {
                 reply: Reply {
                     status: 429,
                     retry_after: Some(retry_after.to_string()),
+                    rate_limits: BTreeMap::new(),
                     body: String::new(),
                 },
             })
@@ -1008,7 +1129,7 @@ mod tests {
             "a throttled request is not sent again"
         );
 
-        let dated = throttled("Wed, 21 Oct 2015 07:28:00 GMT");
+        let dated = throttled("Fri, 15 Jan 2027 09:01:30 GMT");
         let refused = exchange_rate(
             dated,
             Some("approved-app".to_string()),
@@ -1018,12 +1139,90 @@ mod tests {
             "exalted",
             now,
         );
-        assert_eq!(
-            refused,
-            Err(PricingError::Parse(
-                "Retry-After \"Wed, 21 Oct 2015 07:28:00 GMT\" is not a whole number of seconds".to_string()
-            ))
-        );
+        assert_eq!(refused, Err(PricingError::Throttled { status: 429, wait: Some(90) }));
+    }
+
+    // Catches an HTTP-date Retry-After that is refused, one counted from the wrong time, and a date that
+    // is not after the request time reported as a wait.
+    #[test]
+    fn retry_after_counts_seconds_or_an_http_date_from_now_and_refuses_other_text() {
+        let now = EXCHANGE_HOUR + HOUR;
+        assert_eq!(retry_after_seconds(Some("30"), now), Ok(Some(30)));
+        assert_eq!(retry_after_seconds(Some("Fri, 15 Jan 2027 09:01:30 GMT"), now), Ok(Some(90)));
+        assert_eq!(retry_after_seconds(Some("Fri, 15 Jan 2027 08:59:00 GMT"), now), Ok(Some(0)));
+        assert_eq!(retry_after_seconds(None, now), Ok(None));
+        for bad in ["Fri, 31 Feb 2027 09:01:30 GMT", "Fri, 15 Jan 2027 09:01:30 PST", ""] {
+            let refused = retry_after_seconds(Some(bad), now);
+            assert!(matches!(refused, Err(PricingError::Parse(_))), "{bad:?} gave {refused:?}");
+        }
+    }
+
+    // Catches a reply whose rate-limit headers show a rule at its limit or under a restriction and are not
+    // refused with the longer wait, a reply only near its limit that is refused, and a malformed
+    // rate-limit header that is read as no limit.
+    #[test]
+    fn rate_limit_headers_refuse_at_the_limit_with_the_longer_wait() {
+        let body = r#"{"completed_hour_id":1800000000,"next_change_id":"cursor-2","markets":[{"league":"Example League","market_pair":["divine","exalted"],"volume_traded":{"divine":2,"exalted":40}}]}"#;
+        let body_for = |status: u16, retry_after: Option<&str>, headers: &[(&str, &str)]| {
+            let rate_limits: BTreeMap<String, String> =
+                headers.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect();
+            let fake = Arc::new(FakeTransport {
+                calls: Mutex::new(Vec::new()),
+                reply: Reply {
+                    status,
+                    retry_after: retry_after.map(str::to_string),
+                    rate_limits,
+                    body: body.to_string(),
+                },
+            });
+            exchange_rate(
+                fake,
+                Some("approved-app".to_string()),
+                "cursor-1",
+                LEAGUE,
+                "divine",
+                "exalted",
+                EXCHANGE_HOUR + HOUR,
+            )
+        };
+        let near = [
+            ("x-rate-limit-rules", "Ip"),
+            ("x-rate-limit-ip", "45:60:60"),
+            ("x-rate-limit-ip-state", "44:60:0"),
+        ];
+        assert_eq!(body_for(200, None, &near).map(|rate| rate.per_from), Ok(Decimal::new(20, 0)));
+
+        let at_limit = [
+            ("x-rate-limit-rules", "Ip"),
+            ("x-rate-limit-ip", "45:60:60"),
+            ("x-rate-limit-ip-state", "45:60:0"),
+        ];
+        assert_eq!(body_for(200, None, &at_limit), Err(PricingError::Throttled { status: 200, wait: Some(60) }));
+        assert_eq!(body_for(200, Some("90"), &at_limit), Err(PricingError::Throttled { status: 200, wait: Some(90) }));
+        assert_eq!(body_for(429, Some("30"), &at_limit), Err(PricingError::Throttled { status: 429, wait: Some(60) }));
+
+        let restricted = [
+            ("x-rate-limit-rules", "Ip"),
+            ("x-rate-limit-ip", "45:60:60,240:1800:1800"),
+            ("x-rate-limit-ip-state", "2:60:0,3:1800:30"),
+        ];
+        assert_eq!(body_for(200, None, &restricted), Err(PricingError::Throttled { status: 200, wait: Some(30) }));
+
+        let two_rules = [
+            ("x-rate-limit-rules", "Ip, Account"),
+            ("x-rate-limit-ip", "45:60:60"),
+            ("x-rate-limit-ip-state", "44:60:0"),
+            ("x-rate-limit-account", "100:3600:3600"),
+            ("x-rate-limit-account-state", "100:3600:0"),
+        ];
+        assert_eq!(body_for(200, None, &two_rules), Err(PricingError::Throttled { status: 200, wait: Some(3600) }));
+
+        let malformed = [
+            ("x-rate-limit-rules", "Ip"),
+            ("x-rate-limit-ip", "45:60:60"),
+            ("x-rate-limit-ip-state", "45:60"),
+        ];
+        assert!(matches!(body_for(200, None, &malformed), Err(PricingError::Parse(_))));
     }
 
     // Catches a quote without its build's combat key, so a new price cannot be matched to the evaluation
