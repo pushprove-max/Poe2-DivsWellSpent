@@ -66,9 +66,9 @@
     }
   },
   "split": {
-    "doneWhen": 3,
-    "areas": 2,
-    "files": 4,
+    "doneWhen": 1,
+    "areas": 1,
+    "files": 2,
     "chars": 3000,
     "partFiles": 4
   }
