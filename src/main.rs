@@ -1,5 +1,6 @@
 mod domain;
 mod pricing;
+mod simulation;
 mod storage;
 mod imports;
 mod guides;
@@ -138,6 +139,23 @@ fn main() -> Result<(), SelectionError> {
             guide.warnings.len()
         ),
         Err(error) => println!("Example guide refused: {error}"),
+    }
+    // The example has no second candidate, so its one swap is the baseline itself.
+    let request = simulation::Request::new(
+        example.build.clone(),
+        example.goal.weights.clone(),
+        vec![example.build.clone()],
+    )
+    .expect("the example swap shares the example engine and patch");
+    match simulation::installed_adapter() {
+        Ok(adapter) => {
+            let host = simulation::Host::new(adapter, simulation::REPLY_DEADLINE_MS);
+            println!("Simulation: {}", host.evaluate(&request));
+        }
+        Err(error) => println!(
+            "Simulation: unavailable: could not look for the calculation adapter ({:?})",
+            error.kind()
+        ),
     }
     Ok(())
 }

@@ -324,14 +324,18 @@ pub struct SearchGoal {
 }
 
 /// One metric before and after a change. `None` means the engine did not report that value.
+/// Unknown fields are refused, so a changed adapter reply is noticed rather than dropped.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MetricPair {
     pub original: Option<Decimal>,
     pub candidate: Option<Decimal>,
 }
 
-/// Paired metrics for one weapon set, keyed by metric name. Unknown names are kept as given.
+/// Paired metrics for one weapon set, keyed by metric name. Unknown names are kept as given;
+/// unknown fields of the set itself are refused.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SetMetrics {
     pub set: String,
     pub metrics: BTreeMap<String, MetricPair>,
@@ -387,7 +391,7 @@ pub struct Plan {
 
 /// The inputs a calculation reads. Kept apart from the snapshot's id, source, time and hash.
 #[derive(Serialize)]
-struct CombatInput<'a> {
+pub struct CombatInput<'a> {
     engine: &'a str,
     selection: &'a Selection,
     level: u8,
@@ -456,11 +460,11 @@ impl<'a> From<&'a WeaponSet> for CombatSet<'a> {
     }
 }
 
-/// Simulation identity of a build under the engine its snapshot was made with. Price,
-/// availability and budget are not inputs.
-pub fn combat_key(build: &BuildSnapshot) -> String {
+/// The simulation inputs of a build under the engine its snapshot was made with. These are the
+/// only fields the calculation worker receives: no instance, art, snapshot id, source, time or hash.
+pub fn combat_input(build: &BuildSnapshot) -> CombatInput<'_> {
     let fields = &build.fields;
-    digest(&CombatInput {
+    CombatInput {
         engine: &build.engine,
         selection: &fields.selection,
         level: fields.level,
@@ -472,7 +476,12 @@ pub fn combat_key(build: &BuildSnapshot) -> String {
         passives: &fields.passives,
         skills: &fields.skills,
         assumptions: &fields.assumptions,
-    })
+    }
+}
+
+/// Simulation identity of a build. Price, availability and budget are not inputs.
+pub fn combat_key(build: &BuildSnapshot) -> String {
+    digest(&combat_input(build))
 }
 
 /// The inputs that set how a listing ranks by price.
