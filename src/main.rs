@@ -5,6 +5,7 @@ mod simulation;
 mod storage;
 mod imports;
 mod guides;
+mod art;
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -127,6 +128,31 @@ fn main() -> Result<(), SelectionError> {
         ),
         Err(error) => println!("Exchange rate not read: {error}"),
     }
+    // Checks that the example helmet resolves to its verified base artwork at its supplied size.
+    let helmet = &example.build.fields().gear["helmet"];
+    let base_mapping = art::Mapping {
+        patch: example.build.fields().patch.clone(),
+        rarity: helmet.rarity,
+        name: helmet.name.clone(),
+        base: helmet.base.clone(),
+        variant: None,
+        source: "example-art-1".to_string(),
+        permitted: true,
+        expires: now + 3_600,
+        width: 64,
+        height: 48,
+    };
+    assert_eq!(
+        art::resolve(
+            &example.build.fields().patch,
+            helmet,
+            None,
+            std::slice::from_ref(&base_mapping),
+            now
+        ),
+        art::Artwork::Image { source: "example-art-1", width: 64, height: 48 },
+        "the example helmet shows its verified base artwork"
+    );
     storage::self_check().expect("the local store passes its self-check");
     for role in [imports::Role::Equipped, imports::Role::Target] {
         let imported = imports::parse_build(imports::EXAMPLE_BUILD_XML.as_bytes(), role, state.key().cloned())
