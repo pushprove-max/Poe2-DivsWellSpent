@@ -725,7 +725,7 @@ fn insert_unique(
 }
 
 /// Moves an item-text line number to its line in the XML. The item text starts on its tag's line.
-fn relocate(error: ImportError, first_line: usize) -> ImportError {
+pub(crate) fn relocate(error: ImportError, first_line: usize) -> ImportError {
     match error {
         ImportError::Malformed { line, why } => ImportError::Malformed {
             line: first_line + line - 1,
@@ -926,7 +926,7 @@ fn parse_rarity(line: usize, value: &str) -> Result<Rarity, ImportError> {
 }
 
 /// Fails on a second line of the same kind, so a repeated field is never overwritten silently.
-fn once(seen: &mut BTreeSet<&'static str>, label: &'static str, line: usize) -> Result<(), ImportError> {
+pub(crate) fn once(seen: &mut BTreeSet<&'static str>, label: &'static str, line: usize) -> Result<(), ImportError> {
     if seen.insert(label) {
         Ok(())
     } else {

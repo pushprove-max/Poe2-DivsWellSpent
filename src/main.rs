@@ -6,6 +6,7 @@ mod storage;
 mod imports;
 mod guides;
 mod art;
+mod market;
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -156,6 +157,7 @@ fn main() -> Result<(), SelectionError> {
         "the example helmet shows its verified base artwork"
     );
     storage::self_check().expect("the local store passes its self-check");
+    market::self_check().expect("the manual listing pool passes its self-check");
     for role in [imports::Role::Equipped, imports::Role::Target] {
         let imported = imports::parse_build(imports::EXAMPLE_BUILD_XML.as_bytes(), role, state.key().cloned())
             .and_then(|draft| {
