@@ -553,8 +553,8 @@ fn draft_from_root(
         .attr("level")
         .map(|value| parse_level(build, value))
         .transpose()?;
-    let class = build.attr("className").map(str::to_string);
-    let patch = build.attr("targetVersion").map(str::to_string);
+    let class = non_empty_attr(build, "className");
+    let patch = non_empty_attr(build, "targetVersion");
     let main_group = build
         .attr("mainSocketGroup")
         .map(|value| parse_position(build, value))
@@ -567,24 +567,26 @@ fn draft_from_root(
         .nth(spec_position - 1)
         .ok_or_else(|| ImportError::Missing(format!("tree spec {spec_position}")))?;
     let passives = parse_node_ids(spec, spec.required("nodes")?)?;
-    // An attribute this version does not read may change the build, so it blocks the match rather than being dropped.
-    let mut unsupported = unread_attributes(
+    // An attribute or child this version does not read may change the build, so it blocks the match rather than being dropped.
+    let mut unsupported = unread_parts(root, &[], &["Build", "Tree", "Items", "Skills", "Config"]);
+    unsupported.extend(unread_parts(
         build,
         &["level", "className", "targetVersion", "mainSocketGroup"],
-    );
-    unsupported.extend(unread_attributes(spec, &["treeVersion", "nodes"]));
+        &[],
+    ));
     // The tree link repeats the node list. Any other child, such as jewel sockets, is not read here.
-    unsupported.extend(
-        spec.children
-            .iter()
-            .filter(|child| child.name != "URL")
-            .map(|child| format!("tree <{}>", child.name)),
-    );
+    unsupported.extend(unread_parts(tree, &["activeSpec"], &["Spec"]));
+    unsupported.extend(unread_parts(spec, &["treeVersion", "nodes"], &["URL"]));
 
     let mut assumptions = BTreeMap::new();
-    let (gear, sets) = read_items(root.child("Items")?, &mut assumptions)?;
-    let skills = read_skills(root.child("Skills")?, main_group, &mut assumptions)?;
-    read_config(root.child("Config")?, &mut assumptions)?;
+    let (gear, sets) = read_items(root.child("Items")?, &mut assumptions, &mut unsupported)?;
+    let skills = read_skills(
+        root.child("Skills")?,
+        main_group,
+        &mut assumptions,
+        &mut unsupported,
+    )?;
+    read_config(root.child("Config")?, &mut assumptions, &mut unsupported)?;
 
     Ok(BuildDraft {
         role,
@@ -592,7 +594,7 @@ fn draft_from_root(
         level,
         class,
         patch,
-        tree: spec.attr("treeVersion").map(str::to_string),
+        tree: non_empty_attr(spec, "treeVersion"),
         passives,
         gear,
         sets,
@@ -611,13 +613,36 @@ fn unread_attributes(node: &Node, read: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// The attributes and children of `node` that this version does not read, each named as `<Element> attribute name`
+/// or `<Element> child name`.
+fn unread_parts(node: &Node, attrs: &[&str], children: &[&str]) -> Vec<String> {
+    let mut unread = unread_attributes(node, attrs);
+    unread.extend(
+        node.children
+            .iter()
+            .filter(|child| !children.contains(&child.name.as_str()))
+            .map(|child| format!("<{}> child <{}>", node.name, child.name)),
+    );
+    unread
+}
+
+/// An attribute's value, or `None` when it is missing or empty. An empty value is an unset one.
+fn non_empty_attr(node: &Node, name: &str) -> Option<String> {
+    node.attr(name)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
 /// Reads the active item set: its gear by slot and its two weapon sets. Each item's text goes to `parse_item`.
 fn read_items(
     items: &Node,
     assumptions: &mut BTreeMap<String, String>,
+    unsupported: &mut Vec<String>,
 ) -> Result<(BTreeMap<String, Item>, Vec<WeaponSet>), ImportError> {
     let active = items.required("activeItemSet")?;
     let set = items.child_with_id("ItemSet", active)?;
+    unsupported.extend(unread_parts(items, &["activeItemSet"], &["ItemSet", "Item"]));
+    unsupported.extend(unread_parts(set, &["id", "useSecondWeaponSet"], &["Slot"]));
     if let Some(value) = set.attr("useSecondWeaponSet") {
         let flag = parse_flag(set, value)?;
         assumptions.insert("use_second_weapon_set".to_string(), flag.to_string());
@@ -637,6 +662,7 @@ fn read_items(
     for slot in set.children_named("Slot") {
         let name = slot.required("name")?;
         let id = slot.required("itemId")?;
+        unsupported.extend(unread_parts(slot, &["name", "itemId"], &[]));
         // An empty slot is written with item id 0.
         if id == "0" {
             continue;
@@ -644,6 +670,7 @@ fn read_items(
         let text = texts
             .get(id)
             .ok_or_else(|| bad(slot, format!("{name} uses item {id}, which the export does not list")))?;
+        unsupported.extend(unread_parts(text, &["id"], &[]));
         let item = parse_item(text.text.as_bytes(), id).map_err(|error| relocate(error, text.line))?;
         match weapon_slot(name) {
             Some((false, key)) => insert_unique(&mut main_weapons, key.to_string(), item, slot)?,
@@ -714,20 +741,29 @@ fn read_skills(
     skills: &Node,
     main_group: Option<usize>,
     assumptions: &mut BTreeMap<String, String>,
+    unsupported: &mut Vec<String>,
 ) -> Result<Vec<Skill>, ImportError> {
     let active = skills.required("activeSkillSet")?;
     let set = skills.child_with_id("SkillSet", active)?;
+    unsupported.extend(unread_parts(skills, &["activeSkillSet"], &["SkillSet"]));
+    unsupported.extend(unread_parts(set, &["id"], &["Skill"]));
     let mut out = Vec::new();
     for (index, group) in set.children_named("Skill").enumerate() {
         if !is_enabled(group)? {
             continue;
         }
+        unsupported.extend(unread_parts(group, &["enabled"], &["Gem"]));
         let mut active_gems = Vec::new();
         let mut supports = Vec::new();
         for gem in group.children_named("Gem") {
             if !is_enabled(gem)? {
                 continue;
             }
+            unsupported.extend(unread_parts(
+                gem,
+                &["nameSpec", "skillId", "enabled", "level", "quality"],
+                &[],
+            ));
             let parsed = read_gem(gem)?;
             if gem.required("skillId")?.starts_with("Support") {
                 supports.push(parsed);
@@ -780,8 +816,18 @@ fn read_gem(gem: &Node) -> Result<Gem, ImportError> {
     })
 }
 
-fn read_config(config: &Node, assumptions: &mut BTreeMap<String, String>) -> Result<(), ImportError> {
+fn read_config(
+    config: &Node,
+    assumptions: &mut BTreeMap<String, String>,
+    unsupported: &mut Vec<String>,
+) -> Result<(), ImportError> {
+    unsupported.extend(unread_parts(config, &[], &["Input"]));
     for input in config.children_named("Input") {
+        unsupported.extend(unread_parts(
+            input,
+            &["name", "number", "string", "boolean"],
+            &[],
+        ));
         let name = input.required("name")?;
         let values: Vec<&str> = ["number", "string", "boolean"]
             .iter()
@@ -1204,8 +1250,54 @@ mod tests {
             .expect("jewel sockets parse as a part this version does not read");
         assert_eq!(
             draft.equipped_snapshot(EXAMPLE_ENGINE, "pob-1", "pob", 0),
-            Err(ImportError::Unsupported("tree <Sockets>".to_string()))
+            Err(ImportError::Unsupported("<Spec> child <Sockets>".to_string()))
         );
+
+        let with_override = EXAMPLE_BUILD_XML.replace(
+            r#"<Tree activeSpec="1">"#,
+            r#"<Tree activeSpec="1"><Override nodeId="1001"/>"#,
+        );
+        let draft = parse_build(with_override.as_bytes(), Role::Equipped, Some(key()))
+            .expect("an override under the tree parses as a part this version does not read");
+        assert_eq!(
+            draft.equipped_snapshot(EXAMPLE_ENGINE, "pob-1", "pob", 0),
+            Err(ImportError::Unsupported("<Tree> child <Override>".to_string()))
+        );
+    }
+
+    // Catches a gem attribute this version does not read being dropped, so a gem quality variant matches as the plain gem.
+    #[test]
+    fn an_unread_gem_attribute_blocks_the_match() {
+        let variant = EXAMPLE_BUILD_XML.replace(
+            r#"nameSpec="Example Skill" skillId="ExampleSkill" enabled="true""#,
+            r#"nameSpec="Example Skill" skillId="ExampleSkill" enabled="true" qualityId="Alternate""#,
+        );
+        let draft = parse_build(variant.as_bytes(), Role::Equipped, Some(key()))
+            .expect("a gem attribute this version does not read parses");
+        assert_eq!(
+            draft.equipped_snapshot(EXAMPLE_ENGINE, "pob-1", "pob", 0),
+            Err(ImportError::Unsupported("<Gem> attribute qualityId".to_string()))
+        );
+    }
+
+    // Catches a blank class, patch or tree version read as a known value, which would match a build with no such setting.
+    #[test]
+    fn a_blank_class_patch_or_tree_version_is_unknown() {
+        let cases = [
+            (r#"className="Example Class""#, r#"className="""#, "class"),
+            (r#"targetVersion="example-patch""#, r#"targetVersion="""#, "patch (targetVersion)"),
+            (r#"treeVersion="example-tree""#, r#"treeVersion="""#, "tree version"),
+        ];
+        for (from, to, unknown) in cases {
+            let blank = EXAMPLE_BUILD_XML.replace(from, to);
+            let draft = parse_build(blank.as_bytes(), Role::Equipped, Some(key()))
+                .expect("a blank setting parses as an unset one");
+            assert_eq!(
+                draft.equipped_snapshot(EXAMPLE_ENGINE, "pob-1", "pob", 0),
+                Err(ImportError::Unknown(unknown)),
+                "blank {unknown} must be refused as unknown"
+            );
+        }
     }
 
     // Catches a Build or Spec attribute this version does not read being dropped, so a build whose ascendancy changes its stats matches as if it had none.
