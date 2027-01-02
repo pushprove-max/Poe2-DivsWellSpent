@@ -46,6 +46,7 @@
   "test": {
     "command": "cargo test --workspace --locked",
     "full": "cargo test --workspace --locked",
+    "fileCommand": "sh -c 'cargo test --workspace --locked'",
     "slowIssues": false,
     "firstSurvey": false
   },
