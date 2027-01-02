@@ -4,8 +4,14 @@ Every card follows these rules. Keep this file under 60 lines and true: when a c
 this file too.
 
 ## Stack
-Not chosen yet. The card that builds the project skeleton replaces this section with the language and versions, what
-goes in which folder, the test and lint commands, and the path of one feature to copy as the example.
+- Rust 2024 edition: cargo 1.99.1, rustc 1.99.1, clippy 0.1.99. The product targets Windows 11 x64; builds and tests run on headless Linux x86_64.
+- One root Cargo workspace with the binary package `dws` and no external crates yet. Cargo.lock is tracked.
+- Folders: `src/` holds code, `.conveyor/` holds these rules.
+- Modules: `src/main.rs` has the entry point, the `selection()` validator and its unit tests.
+- Example to copy: `src/main.rs`, the `selection()` validator and its `#[cfg(test)]` tests.
+- Run: `cargo run --locked`. Test: `cargo test --workspace --locked`. Lint: `cargo clippy --workspace --all-targets --locked -- -D warnings`.
+- Test and lint run on Linux without a display, GPU or package installs.
+- UI is exercised in memory with injected input and OS responses; native verification is reserved for Windows.
 
 ## Before you write code
 - Read the files the issue names, and one nearby file of the same kind. Copy its layout, names and error handling.

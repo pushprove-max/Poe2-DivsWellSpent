@@ -38,9 +38,14 @@
   "owner": {
     "name": "Owner"
   },
-  "productPaths": [],
+  "productPaths": [
+    "src/",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
   "test": {
-    "command": "",
+    "command": "cargo test --workspace --locked",
+    "full": "cargo test --workspace --locked",
     "slowIssues": false,
     "firstSurvey": false
   },
