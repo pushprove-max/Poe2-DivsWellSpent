@@ -1,6 +1,10 @@
 mod domain;
+mod pricing;
 mod storage;
 mod imports;
+
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use domain::KeyState;
 use serde::{Deserialize, Deserializer, Serialize, de};
@@ -82,6 +86,38 @@ fn main() -> Result<(), SelectionError> {
     println!("Price key: {}", domain::price_key(&example.listing, &example.goal));
     println!("Evaluation engine: {}", example.evaluation.engine);
     println!("Plan build: {}", example.plan.build_hash);
+    println!("Example pricing (synthetic, not your wallet)");
+    for quoted in pricing::example_quotes().expect("the synthetic pricing example is valid") {
+        assert_eq!(
+            quoted.combat_key,
+            example.evaluation.combat_key,
+            "a quote is priced for the example evaluation's build"
+        );
+        println!("Verdict: {}", quoted.verdict);
+    }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("the clock is after 1970")
+        .as_secs();
+    let exchange = pricing::exchange_rate(
+        Arc::new(pricing::DisabledTransport),
+        None,
+        "example-cursor",
+        "Example League",
+        "divine",
+        "exalted",
+        now,
+    );
+    match exchange {
+        Ok(rate) => println!(
+            "Exchange rate {} to {}: {} ({})",
+            rate.from,
+            rate.to,
+            rate.per_from,
+            rate.basis_text()
+        ),
+        Err(error) => println!("Exchange rate not read: {error}"),
+    }
     storage::self_check().expect("the local store passes its self-check");
     for role in [imports::Role::Equipped, imports::Role::Target] {
         let imported = imports::parse_build(imports::EXAMPLE_BUILD_XML.as_bytes(), role, state.key().cloned())
