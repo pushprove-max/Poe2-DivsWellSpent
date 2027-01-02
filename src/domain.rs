@@ -93,9 +93,9 @@ fn write_current_version<S: Serializer>(version: &u32, serializer: S) -> Result<
 
 /// SHA-256 of the canonical JSON of `fields`, as lowercase hex. Struct fields serialize in
 /// declaration order and maps are sorted, so equal fields always give the same digest.
-fn digest<T: Serialize>(fields: &T) -> String {
-    // The digested values hold only strings, integers, decimals, options and sorted maps,
-    // never a versioned record, so serialization cannot fail.
+pub fn digest<T: Serialize>(fields: &T) -> String {
+    // The digested values hold only strings, integers, decimals, options, vectors, sorted maps and
+    // enums, never a versioned record, so serialization cannot fail.
     let json = serde_json::to_vec(fields).expect("record fields serialize to JSON");
     format!("{:x}", Sha256::digest(json))
 }

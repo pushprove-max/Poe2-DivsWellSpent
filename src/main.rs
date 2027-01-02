@@ -2,6 +2,7 @@ mod domain;
 mod pricing;
 mod storage;
 mod imports;
+mod guides;
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -128,6 +129,15 @@ fn main() -> Result<(), SelectionError> {
             Ok(snapshot) => println!("Example {role:?} import hash: {}", snapshot.hash()),
             Err(error) => println!("Example {role:?} import refused: {error}"),
         }
+    }
+    match guides::parse_guide(guides::EXAMPLE_GUIDE_JSON.as_bytes()) {
+        Ok(guide) => println!(
+            "Example guide {} fingerprint: {} ({} warnings)",
+            guide.content.name,
+            guide.fingerprint,
+            guide.warnings.len()
+        ),
+        Err(error) => println!("Example guide refused: {error}"),
     }
     Ok(())
 }
