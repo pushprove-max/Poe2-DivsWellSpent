@@ -29,7 +29,7 @@ const POB2_ROOT: &str = "PathOfBuilding2";
 /// Socket colours the game shows.
 const SOCKET_COLOURS: &str = "RGBWAD";
 /// Requirement lines an item may carry, as the game labels them.
-const REQUIREMENTS: [&str; 4] = ["Level", "Str", "Dex", "Int"];
+const REQUIREMENTS: [&str; 5] = ["Level", "Str", "Dex", "Int", "Spirit"];
 
 /// URL-safe base64, padded or not, as PoB writes its codes.
 const CODE_ENCODING: GeneralPurpose = GeneralPurpose::new(
@@ -1076,6 +1076,7 @@ mod tests {
             "Requirements:",
             "Level: 60",
             "Str: 100",
+            "Spirit: 50",
             "--------",
             "Implicits: 1",
             "+50 to maximum Life",
@@ -1373,7 +1374,11 @@ mod tests {
                 ]),
                 quality: 20,
                 corrupted: false,
-                requirements: BTreeMap::from([("level".to_string(), 60), ("str".to_string(), 100)]),
+                requirements: BTreeMap::from([
+                    ("level".to_string(), 60),
+                    ("str".to_string(), 100),
+                    ("spirit".to_string(), 50),
+                ]),
                 augments: Vec::new(),
                 sockets: vec![socket(1, 'R'), socket(1, 'G'), socket(2, 'B')],
                 art: None,

@@ -1,3 +1,4 @@
+mod constraints;
 mod domain;
 mod pricing;
 mod simulation;
@@ -97,6 +98,12 @@ fn main() -> Result<(), SelectionError> {
         );
         println!("Verdict: {}", quoted.verdict);
     }
+    println!("Example constraints (synthetic patch with no rules, so not decided)");
+    let store = storage::Store::open(std::path::Path::new(":memory:")).expect("the in-memory store opens");
+    let wallet = pricing::Wallet::open(&store, example.build.selection(), std::collections::BTreeMap::new())
+        .expect("an empty wallet opens");
+    let constrained = constraints::validate(&example.build, None, &constraints::Limits::default(), &wallet, &[], &[]);
+    println!("Verdict: {constrained}");
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("the clock is after 1970")
