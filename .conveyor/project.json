@@ -50,6 +50,20 @@
     "slowIssues": false,
     "firstSurvey": false
   },
+  "lint": {
+    "commands": [
+      {
+        "files": [
+          "*.rs"
+        ],
+        "triggers": [
+          "Cargo.toml",
+          "Cargo.lock"
+        ],
+        "run": "command -v cargo >/dev/null || { echo 'lint: missing cargo'; exit 127; }; out=$(cargo clippy --workspace --all-targets --locked --message-format=short -- -D warnings 2>&1); rc=$?; printf '%s\\n' \"$out\"; if [ \"$rc\" -ne 0 ] && grep -Eq '^.+:[0-9]+:[0-9]+: ' <<<\"$out\"; then exit 1; fi; exit \"$rc\""
+      }
+    ]
+  },
   "defaultBranch": "main",
   "tracker": {
     "type": "github",
