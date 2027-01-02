@@ -16,6 +16,10 @@ pub struct Mapping {
     pub base: String,
     pub variant: Option<String>,
     pub source: String,
+    /// The credit the image must show. A blank credit means the mapping has none, so it is never shown.
+    pub attribution: String,
+    /// The image's version. A blank version means the mapping has none, so it is never shown.
+    pub version: String,
     /// `false` when the mapping's rights do not allow the image to be shown.
     pub permitted: bool,
     /// Unix seconds. The mapping is expired at this time and after it.
@@ -33,7 +37,8 @@ pub enum Artwork<'a> {
 }
 
 /// Picks the artwork for one item of `patch`. The exact variant mapping wins over the base mapping. A
-/// chosen mapping that is disallowed or expired gives the outline; it never falls back to another mapping.
+/// chosen mapping that is disallowed, expired, or has no attribution or version gives the outline; it never falls
+/// back to another mapping.
 pub fn resolve<'a>(
     patch: &str,
     item: &Item,
@@ -58,11 +63,18 @@ pub fn resolve<'a>(
     });
     let chosen = exact.or_else(|| matching.iter().copied().find(|mapping| mapping.variant.is_none()));
     match chosen {
-        Some(mapping) if mapping.permitted && now < mapping.expires => Artwork::Image {
-            source: &mapping.source,
-            width: mapping.width,
-            height: mapping.height,
-        },
+        Some(mapping)
+            if mapping.permitted
+                && now < mapping.expires
+                && !mapping.attribution.trim().is_empty()
+                && !mapping.version.trim().is_empty() =>
+        {
+            Artwork::Image {
+                source: &mapping.source,
+                width: mapping.width,
+                height: mapping.height,
+            }
+        }
         _ => Artwork::Outline { label: IMAGE_UNAVAILABLE },
     }
 }
@@ -101,6 +113,8 @@ mod tests {
             base: item.base.clone(),
             variant: variant.map(str::to_string),
             source: source.to_string(),
+            attribution: "Example artist".to_string(),
+            version: "1".to_string(),
             permitted: true,
             expires: NOW + 3_600,
             width,
@@ -181,5 +195,17 @@ mod tests {
             resolve(PATCH, &unique, None, &mappings, NOW),
             Artwork::Image { source: "unique.png", width: 100, height: 50 }
         );
+    }
+
+    // Catches a permitted mapping with no credit or version, which would show art without the metadata it must carry.
+    #[test]
+    fn mapping_without_attribution_or_version_shows_the_outline() {
+        let helmet = item(Rarity::Rare, None, "Example Helmet");
+        let mut uncredited = mapping(&helmet, None, "base.png", 100, 50);
+        uncredited.attribution = " ".to_string();
+        assert_eq!(resolve(PATCH, &helmet, None, std::slice::from_ref(&uncredited), NOW), outline());
+        let mut unversioned = mapping(&helmet, None, "base.png", 100, 50);
+        unversioned.version = String::new();
+        assert_eq!(resolve(PATCH, &helmet, None, &[unversioned], NOW), outline());
     }
 }

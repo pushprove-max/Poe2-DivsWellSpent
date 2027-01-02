@@ -137,6 +137,8 @@ fn main() -> Result<(), SelectionError> {
         base: helmet.base.clone(),
         variant: None,
         source: "example-art-1".to_string(),
+        attribution: "Example artist".to_string(),
+        version: "1".to_string(),
         permitted: true,
         expires: now + 3_600,
         width: 64,
