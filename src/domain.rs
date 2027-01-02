@@ -228,6 +228,21 @@ impl BuildSnapshot {
     pub fn hash(&self) -> &str {
         &self.hash
     }
+
+    /// The validated selection this snapshot was taken for.
+    pub fn selection(&self) -> &Selection {
+        &self.fields.selection
+    }
+
+    /// The calculation engine the snapshot was taken with.
+    pub fn engine(&self) -> &str {
+        &self.engine
+    }
+
+    /// The snapshot's fields, including each item's raw mod text.
+    pub fn fields(&self) -> &BuildFields {
+        &self.fields
+    }
 }
 
 /// An amount of one currency. Decimal scale is kept, so "12.50" stays two places.

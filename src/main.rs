@@ -1,4 +1,5 @@
 mod domain;
+mod storage;
 
 use domain::KeyState;
 use serde::{Deserialize, Deserializer, Serialize, de};
@@ -80,6 +81,7 @@ fn main() -> Result<(), SelectionError> {
     println!("Price key: {}", domain::price_key(&example.listing, &example.goal));
     println!("Evaluation engine: {}", example.evaluation.engine);
     println!("Plan build: {}", example.plan.build_hash);
+    storage::self_check().expect("the local store passes its self-check");
     Ok(())
 }
 

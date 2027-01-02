@@ -5,9 +5,9 @@ this file too.
 
 ## Stack
 - Rust 2024 edition: cargo 1.99.1, rustc 1.99.1, clippy 0.1.99. The product targets Windows 11 x64; builds and tests run on headless Linux x86_64.
-- One root Cargo workspace with the binary package `dws`. Its dependencies are serde, serde_json, sha2 and rust_decimal (serde feature). Cargo.lock is tracked.
+- One root Cargo workspace with the binary package `dws`. Its dependencies are serde, serde_json, sha2, rust_decimal (serde feature) and rusqlite 0.32 (bundled SQLite). Cargo.lock is tracked.
 - Folders: `src/` holds code, `.conveyor/` holds these rules.
-- Modules: `src/main.rs` has the entry point, the `selection()` validator and its unit tests; `src/domain.rs` has `choose()`, `KeyState`, the versioned records with `combat_key()` and `price_key()`, and their unit tests.
+- Modules: `src/main.rs` has the entry point, the `selection()` validator and its unit tests; `src/domain.rs` has `choose()`, `KeyState`, the versioned records with `combat_key()` and `price_key()`, and their unit tests; `src/storage.rs` has the versioned SQLite store (migration, transactional edits, undo, redo, export, cache clear, erase) and its tests.
 - Example to copy: `src/main.rs`, the `selection()` validator and its `#[cfg(test)]` tests.
 - Run: `cargo run --locked`. Test: `cargo test --workspace --locked`. Lint: `cargo clippy --workspace --all-targets --locked -- -D warnings`.
 - Test and lint run on Linux without a display, GPU or package installs.
