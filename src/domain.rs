@@ -109,20 +109,25 @@ pub enum Rarity {
     Unique,
 }
 
-/// One socket on an item. `contents` is the socketed gem or rune, or `None` when empty.
+/// One socket on an item. `color` is the socket's colour letter, or `None` when the text does not
+/// give one. `contents` is the socketed gem or rune, or `None` when empty.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Socket {
     pub group: u32,
+    pub color: Option<char>,
     pub contents: Option<String>,
 }
 
-/// An item as the import kept it. Mods stay as raw text and the art is a reference only.
+/// An item as the import kept it. Mods stay as raw text and the art is a reference only. `name`
+/// is the rare or unique name, and `None` for normal and magic items.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {
     pub instance: String,
     pub rarity: Rarity,
+    pub name: Option<String>,
     pub base: String,
-    pub variant: Option<String>,
+    /// Every `Variant:` line in the order the item text gives them. Empty when there is none.
+    pub variants: Vec<String>,
     pub raw_mods: Vec<String>,
     pub quality: u32,
     pub corrupted: bool,
@@ -139,11 +144,19 @@ pub struct WeaponSet {
     pub weapons: BTreeMap<String, Item>,
 }
 
+/// A gem as the export gives it. Level and quality are `None` when the export does not give them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gem {
+    pub name: String,
+    pub level: Option<u8>,
+    pub quality: Option<u32>,
+}
+
 /// A skill gem with its supports. `main` marks the skill the build is read by.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Skill {
-    pub gem: String,
-    pub supports: Vec<String>,
+    pub gem: Gem,
+    pub supports: Vec<Gem>,
     pub main: bool,
 }
 
@@ -394,7 +407,7 @@ struct CombatInput<'a> {
 struct CombatItem<'a> {
     rarity: Rarity,
     base: &'a str,
-    variant: Option<&'a str>,
+    variants: &'a [String],
     raw_mods: &'a [String],
     quality: u32,
     corrupted: bool,
@@ -408,7 +421,7 @@ impl<'a> From<&'a Item> for CombatItem<'a> {
         Self {
             rarity: item.rarity,
             base: &item.base,
-            variant: item.variant.as_deref(),
+            variants: &item.variants,
             raw_mods: &item.raw_mods,
             quality: item.quality,
             corrupted: item.corrupted,
@@ -501,8 +514,9 @@ fn sample_item(instance: &str, base: &str) -> Item {
     Item {
         instance: instance.to_string(),
         rarity: Rarity::Rare,
+        name: None,
         base: base.to_string(),
-        variant: None,
+        variants: Vec::new(),
         raw_mods: vec!["Example mod".to_string()],
         quality: 20,
         corrupted: false,
@@ -511,10 +525,12 @@ fn sample_item(instance: &str, base: &str) -> Item {
         sockets: vec![
             Socket {
                 group: 1,
+                color: Some('R'),
                 contents: Some("Example gem".to_string()),
             },
             Socket {
                 group: 1,
+                color: Some('G'),
                 contents: None,
             },
         ],
@@ -555,8 +571,16 @@ pub fn example() -> Example {
         ],
         passives: BTreeSet::from([1001, 1002]),
         skills: vec![Skill {
-            gem: "Example Skill".to_string(),
-            supports: vec!["Example Support".to_string()],
+            gem: Gem {
+                name: "Example Skill".to_string(),
+                level: None,
+                quality: None,
+            },
+            supports: vec![Gem {
+                name: "Example Support".to_string(),
+                level: None,
+                quality: None,
+            }],
             main: true,
         }],
         assumptions: BTreeMap::from([
@@ -747,10 +771,12 @@ mod tests {
             vec![
                 Socket {
                     group: 1,
+                    color: Some('R'),
                     contents: Some("Example gem".to_string()),
                 },
                 Socket {
                     group: 1,
+                    color: Some('G'),
                     contents: None,
                 },
             ]
@@ -836,7 +862,7 @@ mod tests {
             "combat_key ignored the engine"
         );
         type Edit = fn(&mut BuildFields);
-        let edits: [(&str, Edit); 10] = [
+        let edits: [(&str, Edit); 12] = [
             ("patch", |f| f.patch = "other-patch".to_string()),
             ("tree", |f| f.tree = "other-tree".to_string()),
             ("selection", |f| {
@@ -847,10 +873,14 @@ mod tests {
                 f.gear.get_mut("helmet").expect("example helmet").sockets[1].contents =
                     Some("Other gem".to_string())
             }),
+            ("socket colour", |f| {
+                f.gear.get_mut("helmet").expect("example helmet").sockets[1].color = Some('B')
+            }),
             ("passives", |f| {
                 f.passives.remove(&1002);
             }),
-            ("skill", |f| f.skills[0].gem = "Other skill".to_string()),
+            ("skill", |f| f.skills[0].gem.name = "Other skill".to_string()),
+            ("skill level", |f| f.skills[0].gem.level = Some(2)),
             ("config", |f| {
                 f.assumptions
                     .insert("enemy_level".to_string(), "85".to_string());

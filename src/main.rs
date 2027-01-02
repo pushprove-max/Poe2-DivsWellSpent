@@ -1,5 +1,6 @@
 mod domain;
 mod storage;
+mod imports;
 
 use domain::KeyState;
 use serde::{Deserialize, Deserializer, Serialize, de};
@@ -82,6 +83,16 @@ fn main() -> Result<(), SelectionError> {
     println!("Evaluation engine: {}", example.evaluation.engine);
     println!("Plan build: {}", example.plan.build_hash);
     storage::self_check().expect("the local store passes its self-check");
+    for role in [imports::Role::Equipped, imports::Role::Target] {
+        let imported = imports::parse_build(imports::EXAMPLE_BUILD_XML.as_bytes(), role, state.key().cloned())
+            .and_then(|draft| {
+                draft.equipped_snapshot(domain::EXAMPLE_ENGINE, "example-import", "example", 1_800_000_000)
+            });
+        match imported {
+            Ok(snapshot) => println!("Example {role:?} import hash: {}", snapshot.hash()),
+            Err(error) => println!("Example {role:?} import refused: {error}"),
+        }
+    }
     Ok(())
 }
 
