@@ -305,7 +305,7 @@ fn decode_code(code: &str) -> Result<String, ImportError> {
     String::from_utf8(xml).map_err(|_| ImportError::NotUtf8)
 }
 
-fn check_len(len: usize, limit: usize, what: &'static str) -> Result<(), ImportError> {
+pub fn check_len(len: usize, limit: usize, what: &'static str) -> Result<(), ImportError> {
     if len > limit {
         Err(ImportError::TooLarge { what, limit })
     } else {

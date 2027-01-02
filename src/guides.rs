@@ -6,6 +6,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::domain::digest;
+use crate::imports::check_len;
 
 /// Largest guide accepted, in bytes. The check runs before anything is parsed.
 const MAX_GUIDE_BYTES: usize = 2 * 1024 * 1024;
@@ -179,11 +180,9 @@ pub struct GuideSnapshot {
 /// Reads one guide from the bytes of one file. It changes no state and reads nothing else. On error
 /// no guide is returned.
 pub fn parse_guide(input: &[u8]) -> Result<GuideSnapshot, GuideError> {
-    if input.len() > MAX_GUIDE_BYTES {
-        return Err(GuideError::TooLarge {
-            limit: MAX_GUIDE_BYTES,
-        });
-    }
+    // check_len refuses only by size, so its one error is the size refusal at this limit.
+    check_len(input.len(), MAX_GUIDE_BYTES, "guide")
+        .map_err(|_| GuideError::TooLarge { limit: MAX_GUIDE_BYTES })?;
     let text = std::str::from_utf8(input).map_err(|_| GuideError::NotUtf8)?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     if text.trim().is_empty() {
