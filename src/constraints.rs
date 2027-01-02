@@ -10,14 +10,14 @@ use crate::domain::{BuildFields, BuildSnapshot, Evaluation, Item, Price, Rarity,
 use crate::pricing::{self, Ask, Cost, Wallet};
 
 /// The most changed slots one plan may hold. The search visits every combination of them.
-const MAX_STEPS: usize = 8;
+pub(crate) const MAX_STEPS: usize = 8;
 const MAIN_HAND: &str = "Main Hand";
 const OFF_HAND: &str = "Off Hand";
 /// The requirement key for the character level. The level is a build field, not a metric.
 const LEVEL: &str = "level";
 /// Metric names the validator reads. Attribute metrics use the lowercase requirement keys.
 const MOVEMENT: &str = "movement speed";
-const EFFECTIVE_HEALTH: &str = "effective health";
+pub(crate) const EFFECTIVE_HEALTH: &str = "effective health";
 const MAX_HIT: &str = "maximum hit";
 const CHAOS_RESISTANCE: &str = "chaos resistance";
 const ELEMENTAL_RESISTANCES: [&str; 3] = ["fire resistance", "cold resistance", "lightning resistance"];
@@ -166,7 +166,7 @@ pub fn validate(
 }
 
 /// Checks the plan's shape once. The helpers below trust it.
-fn check_shape(fields: &BuildFields, steps: &[Step]) -> Result<(), Unresolved> {
+pub(crate) fn check_shape(fields: &BuildFields, steps: &[Step]) -> Result<(), Unresolved> {
     if steps.len() > MAX_STEPS {
         return Err(Unresolved::TooManySteps { count: steps.len() });
     }
@@ -222,7 +222,7 @@ fn check_readings(readings: &[Evaluation]) -> Result<(), Unresolved> {
 
 /// The reading for the state `build`. It must exist, report no unsupported part and give every
 /// limit metric for every weapon set.
-fn reading_for<'a>(
+pub(crate) fn reading_for<'a>(
     build: &BuildSnapshot,
     readings: &'a [Evaluation],
     rules: &PatchRules,
@@ -247,7 +247,7 @@ fn reading_for<'a>(
 }
 
 /// One set's value of `metric`. A missing set or metric is an error, never a default.
-fn metric_value(reading: &Evaluation, set: &str, metric: &str) -> Result<Decimal, Unresolved> {
+pub(crate) fn metric_value(reading: &Evaluation, set: &str, metric: &str) -> Result<Decimal, Unresolved> {
     reading
         .sets
         .iter()
@@ -276,7 +276,7 @@ fn equipped<'b>(fields: &'b BuildFields, set: Option<&str>, slot: &str) -> Optio
 }
 
 /// The snapshot with the steps in `mask` equipped. Bit `i` of `mask` is step `i`.
-fn build_for(base: &BuildSnapshot, steps: &[Step], mask: usize) -> BuildSnapshot {
+pub(crate) fn build_for(base: &BuildSnapshot, steps: &[Step], mask: usize) -> BuildSnapshot {
     let mut fields = base.fields().clone();
     for (i, step) in steps.iter().enumerate() {
         if mask & (1 << i) == 0 {

@@ -7,6 +7,7 @@ mod imports;
 mod guides;
 mod art;
 mod market;
+mod optimizer;
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -188,6 +189,24 @@ fn main() -> Result<(), SelectionError> {
         Ok(adapter) => {
             let host = simulation::Host::new(adapter, simulation::REPLY_DEADLINE_MS);
             println!("Simulation: {}", host.evaluate(&request));
+            let pool = optimizer::Pool {
+                baseline: &example.build,
+                rules: None,
+                limits: &constraints::Limits::default(),
+                wallet: &wallet,
+                budget: example.goal.budget.as_ref().expect("the example goal has a budget"),
+                offers: &[],
+                time: now,
+            };
+            match optimizer::enumerate(&pool, |loadouts| {
+                simulation::Request::new(example.build.clone(), example.goal.weights.clone(), loadouts)
+                    .map(|batch| host.evaluate(&batch))
+                    .expect("the example's loadouts share its engine and patch")
+            }) {
+                Ok(optimizer::Enumeration::Exhaustive(_)) => {}
+                Ok(optimizer::Enumeration::Interrupted(reason)) => println!("Optimizer: interrupted: {reason}"),
+                Err(error) => println!("Optimizer: refused: {error}"),
+            }
         }
         Err(error) => println!(
             "Simulation: unavailable: could not look for the calculation adapter ({:?})",
