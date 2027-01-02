@@ -1,3 +1,7 @@
+mod domain;
+
+use domain::KeyState;
+
 /// Which part of a selection was refused.
 #[derive(Debug, PartialEq, Eq)]
 enum Field {
@@ -12,8 +16,8 @@ enum SelectionError {
     Blank(Field),
 }
 
-/// A realm, league and character chosen by the user.
-#[derive(Debug, PartialEq, Eq)]
+/// A realm, league and character chosen by the user. It is the key for saved characters.
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Selection {
     realm: String,
     league: String,
@@ -44,6 +48,11 @@ fn main() -> Result<(), SelectionError> {
     println!("Realm: {}", chosen.realm);
     println!("League: {}", chosen.league);
     println!("Character: {}", chosen.character);
+    let saved = [chosen.clone()];
+    let mut state = KeyState::default();
+    state.switch_key(&saved, chosen);
+    println!("Key: {:?}", state.key());
+    println!("Choice: {:?}", state.choice());
     Ok(())
 }
 

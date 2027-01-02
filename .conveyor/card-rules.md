@@ -7,7 +7,7 @@ this file too.
 - Rust 2024 edition: cargo 1.99.1, rustc 1.99.1, clippy 0.1.99. The product targets Windows 11 x64; builds and tests run on headless Linux x86_64.
 - One root Cargo workspace with the binary package `dws` and no external crates yet. Cargo.lock is tracked.
 - Folders: `src/` holds code, `.conveyor/` holds these rules.
-- Modules: `src/main.rs` has the entry point, the `selection()` validator and its unit tests.
+- Modules: `src/main.rs` has the entry point, the `selection()` validator and its unit tests; `src/domain.rs` has `choose()`, `KeyState` and their unit tests.
 - Example to copy: `src/main.rs`, the `selection()` validator and its `#[cfg(test)]` tests.
 - Run: `cargo run --locked`. Test: `cargo test --workspace --locked`. Lint: `cargo clippy --workspace --all-targets --locked -- -D warnings`.
 - Test and lint run on Linux without a display, GPU or package installs.
