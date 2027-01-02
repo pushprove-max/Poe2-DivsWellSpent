@@ -1,6 +1,7 @@
 mod domain;
 
 use domain::KeyState;
+use serde::{Deserialize, Deserializer, Serialize, de};
 
 /// Which part of a selection was refused.
 #[derive(Debug, PartialEq, Eq)]
@@ -17,11 +18,27 @@ enum SelectionError {
 }
 
 /// A realm, league and character chosen by the user. It is the key for saved characters.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 struct Selection {
     realm: String,
     league: String,
     character: String,
+}
+
+/// The stored form of a selection. Decoding runs the same blank check as `selection()`.
+#[derive(Deserialize)]
+struct RawSelection {
+    realm: String,
+    league: String,
+    character: String,
+}
+
+impl<'de> Deserialize<'de> for Selection {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = RawSelection::deserialize(deserializer)?;
+        selection(&raw.realm, &raw.league, &raw.character)
+            .map_err(|error| de::Error::custom(format!("{error:?}")))
+    }
 }
 
 /// Checks that realm, league and character each contain non-whitespace text.
@@ -53,6 +70,16 @@ fn main() -> Result<(), SelectionError> {
     state.switch_key(&saved, chosen);
     println!("Key: {:?}", state.key());
     println!("Choice: {:?}", state.choice());
+    let example = domain::example();
+    println!("Example records (synthetic, not your data)");
+    println!("Build hash: {}", example.build.hash());
+    println!(
+        "Combat key: {}",
+        domain::combat_key(&example.build)
+    );
+    println!("Price key: {}", domain::price_key(&example.listing, &example.goal));
+    println!("Evaluation engine: {}", example.evaluation.engine);
+    println!("Plan build: {}", example.plan.build_hash);
     Ok(())
 }
 
@@ -88,5 +115,15 @@ mod tests {
             selection("Local", "Example League", "\n"),
             Err(SelectionError::Blank(Field::Character))
         );
+    }
+
+    // Catches a stored selection that skips the blank check when it is decoded.
+    #[test]
+    fn decoding_refuses_a_blank_selection() {
+        let error = serde_json::from_str::<Selection>(
+            r#"{"realm":"  ","league":"Example League","character":"Example Character"}"#,
+        )
+        .expect_err("a blank realm must be refused");
+        assert!(error.to_string().contains("Blank(Realm)"), "{error}");
     }
 }
