@@ -51,7 +51,7 @@
     "visibility": "public"
   },
   "plugin": {
-    "follow": "releases"
+    "follow": "main"
   },
   "prices": {
     "gemini-4-carbon": {
